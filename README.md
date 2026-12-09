@@ -55,13 +55,18 @@ To check whether a site is vulnerable without performing file enumeration use:
 shortscan --isvuln
 ```
 
+To add a delay between requests (a fixed number of seconds or a random delay within a range) use:
+```
+shortscan -p 2.0-5.0 http://example.org/
+```
+
 ### Advanced features
 
 The following options allow further tweaks:
 
 ```
-🌀 Shortscan v0.9.2 · an IIS short filename enumeration tool by bitquark
-Usage: main [--wordlist FILE] [--header HEADER] [--concurrency CONCURRENCY] [--timeout SECONDS] [--output format] [--verbosity VERBOSITY] [--fullurl] [--norecurse] [--stabilise] [--patience LEVEL] [--characters CHARACTERS] [--autocomplete mode] [--isvuln] URL [URL ...]
+🌀 Shortscan v0.9.3 · an IIS short filename enumeration tool by bitquark
+Usage: main [--wordlist FILE] [--header HEADER] [--concurrency CONCURRENCY] [--timeout SECONDS] [--pause DELAY] [--output format] [--verbosity VERBOSITY] [--fullurl] [--norecurse] [--stabilise] [--patience LEVEL] [--characters CHARACTERS] [--autocomplete mode] [--isvuln] URL [URL ...]
 
 Positional arguments:
   URL                    url to scan (multiple URLs can be provided; a file containing URLs can be specified with an «at» prefix, for example: @urls.txt)
@@ -75,6 +80,8 @@ Options:
                          number of requests to make at once [default: 20]
   --timeout SECONDS, -t SECONDS
                          per-request timeout in seconds [default: 10]
+  --pause DELAY, -p DELAY
+                         delay between requests in seconds, or a range for a random delay (for example: 2.0 or 2.0-5.0)
   --output format, -o format
                          output format (human = human readable; json = JSON) [default: human]
   --verbosity VERBOSITY, -v VERBOSITY
@@ -82,7 +89,7 @@ Options:
   --fullurl, -F          display the full URL for confirmed files rather than just the filename [default: false]
   --norecurse, -n        don't detect and recurse into subdirectories (disabled when autocomplete is disabled) [default: false]
   --stabilise, -s        attempt to get coherent autocomplete results from an unstable server (generates more requests) [default: false]
-  --patience LEVEL, -p LEVEL
+  --patience LEVEL, -P LEVEL
                          patience level when determining vulnerability (0 = patient; 1 = very patient) [default: 0]
   --characters CHARACTERS, -C CHARACTERS
                          filename characters to enumerate [default: JFKGOTMYVHSPCANDXLRWEBQUIZ8549176320-_()&'!#$%@^{}~]

@@ -8,26 +8,27 @@
 package shortscan
 
 import (
-	"os"
-	"fmt"
-	"sync"
-	"time"
 	"bufio"
-	"embed"
-	"regexp"
-	"strings"
-	"math/rand"
 	"crypto/tls"
+	"embed"
 	"encoding/json"
-	"net/http"
-	"net/http/httputil"
-	"github.com/fatih/color"
+	"fmt"
 	"github.com/alexflint/go-arg"
+	"github.com/bitquark/shortscan/pkg/levenshtein"
 	"github.com/bitquark/shortscan/pkg/maths"
 	"github.com/bitquark/shortscan/pkg/shortutil"
-	"github.com/bitquark/shortscan/pkg/levenshtein"
+	"github.com/fatih/color"
 	log "github.com/sirupsen/logrus"
+	"math/rand"
+	"net/http"
+	"net/http/httputil"
 	nurl "net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
 )
 
 type baseRequest struct {
@@ -109,7 +110,7 @@ type statsOutput struct {
 }
 
 // Version, rainbow table magic, default character set
-const version = "0.9.2"
+const version = "0.9.3"
 const rainbowMagic = "#SHORTSCAN#"
 const alphanum = "JFKGOTMYVHSPCANDXLRWEBQUIZ8549176320"
 
@@ -136,6 +137,10 @@ var statusCache map[string]map[int]struct{}
 var distanceCache map[string]map[int]distances
 var checksumRegex *regexp.Regexp
 
+// Delay between requests (zero means no pause)
+var pauseMin time.Duration
+var pauseMax time.Duration
+
 // Command-line arguments and help
 type arguments struct {
 	Urls         []string `arg:"positional,required" help:"url to scan (multiple URLs can be provided; a file containing URLs can be specified with an «at» prefix, for example: @urls.txt)" placeholder:"URL"`
@@ -143,12 +148,13 @@ type arguments struct {
 	Headers      []string `arg:"--header,-H,separate" help:"header to send with each request (use multiple times for multiple headers)"`
 	Concurrency  int      `arg:"-c" help:"number of requests to make at once" default:"20"`
 	Timeout      int      `arg:"-t" help:"per-request timeout in seconds" placeholder:"SECONDS" default:"10"`
+	Pause        string   `arg:"-p" help:"delay between requests in seconds, or a range for a random delay (for example: 2.0 or 2.0-5.0)" placeholder:"DELAY"`
 	Output       string   `arg:"-o" help:"output format (human = human readable; json = JSON)" placeholder:"format" default:"human"`
 	Verbosity    int      `arg:"-v" help:"how much noise to make (0 = quiet; 1 = debug; 2 = trace)" default:"0"`
 	FullUrl      bool     `arg:"-F" help:"display the full URL for confirmed files rather than just the filename" default:"false"`
 	NoRecurse    bool     `arg:"-n" help:"don't detect and recurse into subdirectories (disabled when autocomplete is disabled)" default:"false"`
 	Stabilise    bool     `arg:"-s" help:"attempt to get coherent autocomplete results from an unstable server (generates more requests)" default:"false"`
-	Patience     int      `arg:"-p" help:"patience level when determining vulnerability (0 = patient; 1 = very patient)" placeholder:"LEVEL" default:"0"`
+	Patience     int      `arg:"-P" help:"patience level when determining vulnerability (0 = patient; 1 = very patient)" placeholder:"LEVEL" default:"0"`
 	Characters   string   `arg:"-C" help:"filename characters to enumerate" default:"JFKGOTMYVHSPCANDXLRWEBQUIZ8549176320-_()&'!#$%@^{}~"`
 	Autocomplete string   `arg:"-a" help:"autocomplete detection mode (auto = autoselect; method = HTTP method magic; status = HTTP status; distance = Levenshtein distance; none = disable)" placeholder:"mode" default:"auto"`
 	IsVuln       bool     `arg:"-V" help:"bail after determining whether the service is vulnerable" default:"false"`
@@ -168,6 +174,56 @@ func getBanner() string {
 // pathEscape returns an escaped URL with spaces encoded as %20 rather than + (which can cause odd behaviour from IIS in some modes)
 func pathEscape(url string) string {
 	return strings.Replace(nurl.QueryEscape(url), "+", "%20", -1)
+}
+
+// parsePause parses a pause specification, which is either a fixed number of seconds (for example: 2.0)
+// or a range in which a random delay is chosen (for example: 2.0-5.0)
+func parsePause(spec string) (time.Duration, time.Duration, error) {
+
+	// Split into one or two values
+	parts := strings.Split(spec, "-")
+	if len(parts) > 2 {
+		return 0, 0, fmt.Errorf("invalid pause %q (expected SECONDS or MIN-MAX)", spec)
+	}
+
+	// Parse each value
+	values := make([]float64, len(parts))
+	for i, part := range parts {
+		v, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
+		if err != nil || v < 0 {
+			return 0, 0, fmt.Errorf("invalid pause %q (expected SECONDS or MIN-MAX)", spec)
+		}
+		values[i] = v
+	}
+
+	// Use the same value for both ends of the range if this is a fixed delay
+	min, max := values[0], values[0]
+	if len(values) == 2 {
+		max = values[1]
+	}
+
+	// Sanity check the range
+	if max < min {
+		return 0, 0, fmt.Errorf("invalid pause %q (minimum is greater than maximum)", spec)
+	}
+
+	return time.Duration(min * float64(time.Second)), time.Duration(max * float64(time.Second)), nil
+}
+
+// requestPause sleeps for the configured delay, choosing a random duration when a range was provided
+func requestPause() {
+	if pauseMax <= 0 {
+		return
+	}
+
+	// Choose a duration within the configured range
+	d := pauseMin
+	if pauseMax > pauseMin {
+		d += time.Duration(rand.Int63n(int64(pauseMax - pauseMin)))
+	}
+
+	log.WithFields(log.Fields{"pause": d}).Trace("Pausing between requests")
+	time.Sleep(d)
 }
 
 // fetch requests the given URL and returns an HTTP response object, handling retries gracefully
@@ -200,6 +256,9 @@ func fetch(hc *http.Client, st *httpStats, method string, url string) (*http.Res
 		}
 
 	}
+
+	// Pause between requests if requested
+	requestPause()
 
 	// Request loop
 	var t int
@@ -855,11 +914,11 @@ func Scan(urls []string, hc *http.Client, st *httpStats, wc wordlistConfig, mk m
 		}
 
 		// Loop through path suffixes
-		outerEscape:
+	outerEscape:
 		for _, suffix := range pathSuffixes[:pc] {
 
 			// Loop through each method
-			methodEscape:
+		methodEscape:
 			for _, method := range httpMethods[:mc] {
 
 				// Make some requests for non-existent files
@@ -1045,6 +1104,13 @@ func Run() {
 	args.Output = strings.ToLower(args.Output)
 	if args.Output != "human" && args.Output != "json" {
 		p.Fail("output must be one of: human, json")
+	}
+	if args.Pause != "" {
+		min, max, err := parsePause(args.Pause)
+		if err != nil {
+			p.Fail(err.Error())
+		}
+		pauseMin, pauseMax = min, max
 	}
 
 	// Build the list of URLs to scan
