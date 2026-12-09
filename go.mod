@@ -1,4 +1,4 @@
-module github.com/bitquark/shortscan
+module github.com/alexfrancow/shortscan
 
 go 1.18
 

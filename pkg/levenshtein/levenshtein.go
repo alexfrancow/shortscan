@@ -2,7 +2,7 @@ package levenshtein
 
 import (
         "unicode/utf8"
-	"github.com/bitquark/shortscan/pkg/maths"
+	"github.com/alexfrancow/shortscan/pkg/maths"
 )
 
 // Distance returns the Levenshtein edit distance for two strings

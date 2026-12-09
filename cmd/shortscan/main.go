@@ -8,7 +8,7 @@
 package main
 
 import (
-	"github.com/bitquark/shortscan/pkg/shortscan"
+	"github.com/alexfrancow/shortscan/pkg/shortscan"
 )
 
 func main() {

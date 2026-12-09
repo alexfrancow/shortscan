@@ -20,7 +20,7 @@ import (
 	"net/url"
 	"github.com/fatih/color"
 	"github.com/alexflint/go-arg"
-	"github.com/bitquark/shortscan/pkg/maths"
+	"github.com/alexfrancow/shortscan/pkg/maths"
 )
 
 type wordlistRecord struct {
